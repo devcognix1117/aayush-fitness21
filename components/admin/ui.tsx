@@ -38,7 +38,7 @@ const BADGE_COLORS: Record<string, string> = {
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  return <span className={`badge ${BADGE_COLORS[status] ?? "bg-white/10 text-brand-grey"}`}>{status.replace(/_/g, " ")}</span>;
+  return <span className={`badge whitespace-nowrap ${BADGE_COLORS[status] ?? "bg-white/10 text-brand-grey"}`}>{status.replace(/_/g, " ")}</span>;
 }
 
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {

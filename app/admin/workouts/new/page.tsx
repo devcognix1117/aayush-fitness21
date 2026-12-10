@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requirePagePermission } from "@/lib/rbac";
 import { memberOptions, trainerOptions } from "@/lib/admin-options";
-import { trainerIdForUser } from "@/lib/staff";
+import { dataScopeFor, trainerIdForUser } from "@/lib/staff";
+import { isTrainerScope } from "@/lib/scope";
 import { PageHeader } from "@/components/admin/ui";
 import { WorkoutPlanForm } from "@/components/admin/workout-forms";
 
@@ -9,7 +10,9 @@ export const metadata = { title: "New workout plan" };
 
 export default async function NewWorkoutPage({ searchParams }: { searchParams: { memberId?: string; template?: string } }) {
   const user = await requirePagePermission("workouts:write");
-  const [members, trainers, myTrainerId] = await Promise.all([memberOptions(), trainerOptions(), trainerIdForUser(user.id)]);
+  const scope = await dataScopeFor(user);
+  const [members, allTrainers, myTrainerId] = await Promise.all([memberOptions(scope), trainerOptions(), trainerIdForUser(user.id)]);
+  const trainers = isTrainerScope(scope) ? allTrainers.filter((t) => t.id === scope.trainerId) : allTrainers;
   const memberId = members.some((m) => m.id === searchParams.memberId) ? searchParams.memberId! : null;
   return (
     <>

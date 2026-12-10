@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { requirePagePermission, hasPermission } from "@/lib/rbac";
 import { formatDateIST } from "@/lib/dates";
 import { PageHeader, EmptyRow, Pagination } from "@/components/admin/ui";
+import { dataScopeFor } from "@/lib/staff";
+import { workoutScopeWhere } from "@/lib/scope";
 
 export const metadata = { title: "Workouts" };
 const PAGE_SIZE = 25;
@@ -15,7 +17,8 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: { q
   const view = searchParams.view === "templates" ? "templates" : searchParams.view === "assigned" ? "assigned" : "all";
   const page = Math.max(1, Number(searchParams.page) || 1);
 
-  const where: Prisma.WorkoutPlanWhereInput = { deletedAt: null };
+  const scope = await dataScopeFor(user);
+  const where: Prisma.WorkoutPlanWhereInput = { deletedAt: null, AND: [workoutScopeWhere(scope)] };
   if (view === "templates") where.isTemplate = true;
   if (view === "assigned") where.isTemplate = false;
   if (q) {

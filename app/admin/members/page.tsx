@@ -5,6 +5,8 @@ import { requirePagePermission, hasPermission } from "@/lib/rbac";
 import { formatDateIST } from "@/lib/dates";
 import { PageHeader, StatusBadge, EmptyRow, Pagination } from "@/components/admin/ui";
 import { MemberCreateForm } from "@/components/admin/forms";
+import { dataScopeFor } from "@/lib/staff";
+import { isTrainerScope, memberScopeWhere } from "@/lib/scope";
 
 export const metadata = { title: "Members" };
 const PAGE_SIZE = 25;
@@ -15,8 +17,9 @@ export default async function MembersPage({ searchParams }: { searchParams: { q?
   const status = searchParams.status ?? "all";
   const page = Math.max(1, Number(searchParams.page) || 1);
   const now = new Date();
+  const scope = await dataScopeFor(user);
 
-  const where: Prisma.MemberWhereInput = { deletedAt: null };
+  const where: Prisma.MemberWhereInput = { deletedAt: null, ...memberScopeWhere(scope) };
   if (q) {
     where.OR = [
       { firstName: { contains: q, mode: "insensitive" } },
@@ -37,7 +40,8 @@ export default async function MembersPage({ searchParams }: { searchParams: { q?
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       include: {
-        subscriptions: { where: { status: { in: ["ACTIVE", "SUSPENDED"] } }, orderBy: { endDate: "desc" }, take: 1, include: { plan: { select: { name: true } } } },
+        // Latest plan incl. expired ones, so lapsed members show what they had and when it ended.
+        subscriptions: { where: { status: { in: ["ACTIVE", "SUSPENDED", "EXPIRED"] } }, orderBy: { endDate: "desc" }, take: 1, include: { plan: { select: { name: true } } } },
         assignedTrainer: { select: { fullName: true } },
       },
     }),
@@ -54,7 +58,7 @@ export default async function MembersPage({ searchParams }: { searchParams: { q?
 
   return (
     <>
-      <PageHeader title="Members" subtitle={`${total} members`}>
+      <PageHeader title={isTrainerScope(scope) ? "My members" : "Members"} subtitle={`${total} members${isTrainerScope(scope) ? " assigned to you" : ""}`}>
         {canWrite && <MemberCreateForm plans={plans} trainers={trainers} />}
       </PageHeader>
 

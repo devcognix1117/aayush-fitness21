@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { ApiError } from "@/lib/api";
+import { ALL_SCOPE, memberScopeWhere, type DataScope } from "@/lib/scope";
 
 type Tx = Prisma.TransactionClient;
 
@@ -31,9 +32,10 @@ export function exerciseRows(workoutPlanId: string, exercises: ExerciseInput[]):
   }));
 }
 
-export async function assertLiveMember(tx: Tx, memberId: string | null | undefined) {
+/** Member must exist, be live and (for trainers) be assigned to the acting trainer. */
+export async function assertLiveMember(tx: Tx, memberId: string | null | undefined, scope: DataScope = ALL_SCOPE) {
   if (!memberId) return;
-  const m = await tx.member.findFirst({ where: { id: memberId, deletedAt: null }, select: { id: true } });
+  const m = await tx.member.findFirst({ where: { id: memberId, deletedAt: null, ...memberScopeWhere(scope) }, select: { id: true } });
   if (!m) throw new ApiError(422, "Member not found");
 }
 

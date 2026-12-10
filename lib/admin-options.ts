@@ -1,10 +1,11 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { ALL_SCOPE, memberScopeWhere, type DataScope } from "@/lib/scope";
 
 /** Dropdown options for member pickers (single-gym scale; capped). */
-export async function memberOptions(limit = 1000) {
+export async function memberOptions(scope: DataScope = ALL_SCOPE, limit = 1000) {
   const members = await prisma.member.findMany({
-    where: { deletedAt: null },
+    where: { deletedAt: null, ...memberScopeWhere(scope) },
     orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     take: limit,
     select: { id: true, firstName: true, lastName: true, memberCode: true },

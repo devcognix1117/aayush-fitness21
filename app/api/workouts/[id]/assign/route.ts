@@ -3,6 +3,8 @@ import { ApiError, handle, json, parseBody } from "@/lib/api";
 import { requirePermission } from "@/lib/rbac";
 import { writeAudit } from "@/lib/audit";
 import { workoutAssignSchema } from "@/lib/validators";
+import { dataScopeFor } from "@/lib/staff";
+import { effectiveTrainerId, isTrainerScope, workoutScopeWhere } from "@/lib/scope";
 import { assertLiveMember, assertLiveTrainer, decimalToNumber, exerciseRows } from "@/lib/services/workouts";
 
 type Ctx = { params: { id: string } };
@@ -12,15 +14,18 @@ export const dynamic = "force-dynamic";
 export const POST = handle<Ctx>(async (req, { params }) => {
   const user = await requirePermission("workouts:write");
   const body = await parseBody(req, workoutAssignSchema);
+  const scope = await dataScopeFor(user);
   const source = await prisma.workoutPlan.findFirst({
-    where: { id: params.id, deletedAt: null },
+    where: { id: params.id, deletedAt: null, AND: [workoutScopeWhere(scope)] },
     include: { exercises: { orderBy: { sortOrder: "asc" } } },
   });
   if (!source) throw new ApiError(404, "Workout plan not found");
 
   const plan = await prisma.$transaction(async (tx) => {
-    await assertLiveMember(tx, body.memberId);
-    const trainerId = body.trainerId !== undefined ? body.trainerId : source.trainerId;
+    await assertLiveMember(tx, body.memberId, scope);
+    const trainerId = isTrainerScope(scope)
+      ? effectiveTrainerId(scope, body.trainerId) ?? null
+      : body.trainerId !== undefined ? body.trainerId : source.trainerId;
     await assertLiveTrainer(tx, trainerId);
     const created = await tx.workoutPlan.create({
       data: {

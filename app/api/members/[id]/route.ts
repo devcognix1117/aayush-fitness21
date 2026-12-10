@@ -3,6 +3,8 @@ import { handle, json, parseBody, ApiError } from "@/lib/api";
 import { requirePermission } from "@/lib/rbac";
 import { writeAudit } from "@/lib/audit";
 import { memberUpdateSchema } from "@/lib/validators";
+import { dataScopeFor } from "@/lib/staff";
+import { memberScopeWhere } from "@/lib/scope";
 
 type Ctx = { params: { id: string } };
 export const dynamic = "force-dynamic";
@@ -14,9 +16,11 @@ async function getLiveMember(id: string) {
 }
 
 export const GET = handle<Ctx>(async (_req, { params }) => {
-  await requirePermission("members:read");
+  const user = await requirePermission("members:read");
+  const scope = await dataScopeFor(user);
+  // Out-of-scope members answer 404 (not 403) so trainers cannot probe other members' ids.
   const member = await prisma.member.findFirst({
-    where: { id: params.id, deletedAt: null },
+    where: { id: params.id, deletedAt: null, ...memberScopeWhere(scope) },
     include: {
       assignedTrainer: { select: { id: true, fullName: true } },
       subscriptions: { orderBy: { startDate: "desc" }, include: { plan: true } },

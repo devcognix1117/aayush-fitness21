@@ -30,16 +30,16 @@ export default async function DashboardPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Active members" value={stats.members.active} hint={`${stats.members.newThisMonth} joined this month`} href="/admin/members?status=active" />
         <KpiCard label="Revenue this month" value={formatINR(stats.revenue.thisMonthPaise)} hint={`${formatINR(stats.revenue.todayPaise)} today`} href="/admin/payments" />
-        <KpiCard label="Check-ins today" value={stats.attendance.checkInsToday} href="/admin/attendance" />
-        <KpiCard label="Expiring in 7 days" value={stats.renewals.expiringIn7Days} hint="Renewal reminders due" />
+        <KpiCard label="Check-ins today" value={stats.attendance.checkInsToday} hint={`${stats.attendance.inGymNow} in the gym now`} href="/admin/attendance" />
+        <KpiCard label="Expiring in 7 days" value={stats.renewals.expiringIn7Days} hint="Renewal reminders due" href="#expiring-soon" />
         <KpiCard label="Open leads" value={stats.leads.open} hint={`${stats.leads.thisMonth} new this month`} href="/admin/enquiries" />
         <KpiCard label="Lead conversion" value={`${stats.leads.conversionRatePct}%`} hint={`${stats.leads.convertedThisMonth} converted this month`} />
-        <KpiCard label="Upcoming trials" value={stats.trials.upcoming} href="/admin/trials" />
-        <KpiCard label="Total members" value={stats.members.total} />
+        <KpiCard label="Upcoming trials" value={stats.trials.upcoming} hint="Free trial sessions booked" href="/admin/trials" />
+        <KpiCard label="Total members" value={stats.members.total} hint={`${stats.members.lapsed} lapsed — win-back list`} href="/admin/members?status=expired" />
       </div>
 
       <div className="mt-8 grid gap-6 xl:grid-cols-2">
-        <section className="card">
+        <section id="expiring-soon" className="card">
           <h2 className="mb-3 font-semibold">Expiring soon</h2>
           <table className="table">
             <thead><tr><th>Member</th><th>Plan</th><th>Ends</th><th /></tr></thead>

@@ -28,9 +28,10 @@ export default async function Home() {
           </h1>
           <p className="mt-6 max-w-md text-brand-grey">Certified trainers, modern equipment and plans that fit your schedule. Your first session is on us.</p>
 
-          <div className="mt-10 grid gap-3 sm:grid-cols-2">
+          <div className="mt-10 grid grid-cols-2 gap-3">
             {plans.map((p) => (
-              <div key={p.id} className="rounded-2xl border border-white/5 bg-brand-charcoal p-4">
+              // An odd last card spans the row so the grid never ends with an orphan.
+              <div key={p.id} className="rounded-2xl border border-white/5 bg-brand-charcoal p-4 [&:last-child:nth-child(odd)]:col-span-2">
                 <p className="text-sm text-brand-grey">{p.name}</p>
                 <p className="mt-1 text-2xl font-bold">{formatINR(p.pricePaise)}</p>
                 <p className="text-xs text-brand-grey">{p.durationDays} days</p>

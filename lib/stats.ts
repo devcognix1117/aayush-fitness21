@@ -17,6 +17,7 @@ export async function getDashboardStats() {
     revenueThisMonth,
     revenueToday,
     checkInsToday,
+    inGymNow,
     expiringSoon,
     openEnquiries,
     enquiriesThisMonth,
@@ -41,6 +42,7 @@ export async function getDashboardStats() {
       where: { status: "SUCCESS", paidAt: { gte: todayStart } },
     }),
     prisma.attendance.count({ where: { checkInAt: { gte: todayStart } } }),
+    prisma.attendance.count({ where: { checkInAt: { gte: todayStart }, checkOutAt: null, member: { deletedAt: null } } }),
     prisma.memberSubscription.count({
       where: {
         status: "ACTIVE",
@@ -62,12 +64,12 @@ export async function getDashboardStats() {
 
   return {
     generatedAt: now.toISOString(),
-    members: { active: activeMembers, total: totalMembers, newThisMonth: newMembersThisMonth },
+    members: { active: activeMembers, total: totalMembers, newThisMonth: newMembersThisMonth, lapsed: Math.max(0, totalMembers - activeMembers) },
     revenue: {
       thisMonthPaise: revenueThisMonth._sum.amountPaise ?? 0,
       todayPaise: revenueToday._sum.amountPaise ?? 0,
     },
-    attendance: { checkInsToday },
+    attendance: { checkInsToday, inGymNow },
     renewals: { expiringIn7Days: expiringSoon },
     leads: {
       open: openEnquiries,

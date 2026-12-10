@@ -5,17 +5,20 @@ import { requirePermission } from "@/lib/rbac";
 import { writeAudit } from "@/lib/audit";
 import { generateMemberCode } from "@/lib/ids";
 import { memberCreateSchema, memberListQuery } from "@/lib/validators";
+import { dataScopeFor } from "@/lib/staff";
+import { memberScopeWhere } from "@/lib/scope";
 import { createSubscriptionWithPayment, currentSubscriptionWhere } from "@/lib/services/subscriptions";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/members?q=&status=active|expired|suspended|all&page=&pageSize=
 export const GET = handle(async (req) => {
-  await requirePermission("members:read");
+  const user = await requirePermission("members:read");
+  const scope = await dataScopeFor(user);
   const { q, status, page, pageSize } = parseQuery(req, memberListQuery);
   const now = new Date();
 
-  const where: Prisma.MemberWhereInput = { deletedAt: null };
+  const where: Prisma.MemberWhereInput = { deletedAt: null, ...memberScopeWhere(scope) };
   if (q) {
     where.OR = [
       { firstName: { contains: q, mode: "insensitive" } },

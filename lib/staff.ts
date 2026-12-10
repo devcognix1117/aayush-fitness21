@@ -1,6 +1,8 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import type { Role } from "@/lib/permissions";
+import { ALL_SCOPE, scopeForRole, type DataScope } from "@/lib/scope";
 
 /** Never return password hashes. */
 export const staffSelect = {
@@ -33,4 +35,10 @@ export async function trainerIdForUser(adminUserId: string): Promise<string | nu
   });
   const t = u?.staff.trainer;
   return t && !t.deletedAt ? t.id : null;
+}
+
+/** Row-level scope for a logged-in user (trainers → their assigned members only). See lib/scope.ts. */
+export async function dataScopeFor(user: { id: string; role: Role | string }): Promise<DataScope> {
+  if (user.role !== "TRAINER") return ALL_SCOPE;
+  return scopeForRole(user.role, await trainerIdForUser(user.id));
 }

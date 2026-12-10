@@ -1,4 +1,4 @@
-# Aayush Fitness Centre — Gym Management Platform (v0.3)
+# Aayush Fitness Centre — Gym Management Platform (v0.3.1)
 
 Members, plans, renewals, payments, attendance, lead CRM (enquiries + free trials), dashboard KPIs, staff & trainer management, workout plans, member progress, website CMS (blog, gallery, testimonials), admin password reset, a shared rate limiter and a daily renewal cron — behind an RBAC-protected admin panel.
 
@@ -65,6 +65,7 @@ Useful scripts
 | `npm run db:deploy` | Apply migrations in production (`prisma migrate deploy`) |
 | `npm run db:migrate:diff` | Print the full schema as SQL from empty (no DB needed) |
 | `npm run jobs:renewals` | Renewal job (`-- --dry-run` to preview) |
+| `npm run db:demo` | Load realistic demo data (local/staging only, see [Demo](#demo)) |
 
 ### Seeded data
 | Plan | Price | Duration |
@@ -76,6 +77,35 @@ Useful scripts
 | Personal Training | ₹5,000 | 30 days |
 
 All amounts are stored as integer **paise** (`150000` = ₹1,500). Trainers: Rahul Patil, Sneha Kulkarni, Vikram Desai. The seed is idempotent and never overwrites prices an admin has edited.
+
+---
+
+## Demo
+
+Realistic demo data for client walkthroughs: `prisma/demo-seed.ts`.
+
+```bash
+npm run db:seed    # plans, trainers, super admin (required first)
+npm run db:demo    # demo data — safe to re-run
+npm run build && npm start
+```
+
+- **Idempotent:** every run deletes the previous demo rows (member codes `AFC-DM…`, `@example.com` emails, enquiries tagged `demo-seed`, the fixed blog slugs / gallery URLs / template titles) and recreates them relative to *today*, so attendance, expiring plans and "this month" KPIs always look current. Rows it does not own are never touched. Demo staff passwords are reset to the values below on every run.
+- **Never in production:** it is not wired into build, `postinstall` or `prisma db seed`, and it exits immediately when `NODE_ENV` or `VERCEL_ENV` is `production`.
+- **What it creates:** 40 members across all plans (32 active incl. 6 expiring within 7 days, 8 expired; 5 joined this month), ~60 payments over the last 3 months (UPI / cash / card), ~450 check-ins over the last 30 days, 10 enquiries in every lead status with notes and follow-ups, 5 trial bookings, 4 staff logins, 3 published blog posts + 1 draft, 8 gallery photos (Unsplash), 5 approved and published testimonials, 3 workout templates (copies assigned to 8 members) and 8 weeks of progress logs for 6 members.
+- Public pages cache content for 5 minutes; restart the server after re-seeding if a public page looks stale.
+
+### Demo logins
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Super admin | `owner@aayushfitness.in` | value of `SEED_SUPER_ADMIN_PASSWORD` (`.env.example` default: `ChangeMe!2026-Strong`) |
+| Gym manager | `manager@aayushfitness.in` | `Demo@Manager-2026` |
+| Reception | `reception@aayushfitness.in` | `Demo@Reception-2026` |
+| Trainer (Rahul Patil) | `rahul@aayushfitness.in` | `Demo@Trainer-Rahul26` |
+| Trainer (Sneha Kulkarni) | `sneha@aayushfitness.in` | `Demo@Trainer-Sneha26` |
+
+Trainers only see the members assigned to them (and those members' workout plans and progress), plus the shared workout templates — log in as Rahul and as Sneha to show the difference. **These are public demo credentials: never load demo data into a real deployment.**
 
 ---
 
@@ -179,10 +209,12 @@ Defined in `lib/permissions.ts`; enforced in **three** places: `middleware.ts` (
 | SUPER_ADMIN | Everything incl. staff, audit, settings |
 | GYM_MANAGER | All operations, plan pricing, suspensions, deletions, lead assignment, audit read |
 | RECEPTION | Members, renewals, payments, attendance, enquiries, trials (no delete, no pricing) |
-| TRAINER | Member read, attendance, workouts, progress (read + write) |
+| TRAINER | **Own assigned members only** (read), their workouts + progress (read + write), shared workout templates, attendance |
 | CONTENT_MANAGER | Website content (blog, gallery, testimonials, programmes) and trainer profiles |
 
 New in v0.3: `trainers:read` (manager, reception, trainer, content), `trainers:write` (manager, content), `progress:read` (manager, trainer). `staff:manage` is SUPER_ADMIN only. Admin landing page per role: dashboard (admin/manager/reception), `/admin/progress` (trainer), `/admin/blog` (content manager).
+
+**Row-level scoping (v0.3.1):** `lib/scope.ts` limits TRAINER logins to members whose `assignedTrainerId` is their trainer profile — members, workouts and progress lists, detail pages and every related API. Other members answer **404**; templates are visible to all trainers but editable only by their author (**403**); trainers always author plans as themselves. A TRAINER login without a linked trainer profile sees no members. Tests: `tests/trainer-scope.test.ts`.
 
 > Role changes take effect on next login (JWT session, 12h max age).
 

@@ -10,13 +10,17 @@ import { CheckInButton, DeleteMemberButton, PaymentForm, RenewForm, SuspendContr
 import ProgressHistory from "@/components/admin/ProgressHistory";
 import { ProgressForm } from "@/components/admin/progress-forms";
 import { toProgressEntry } from "@/lib/progress";
+import { dataScopeFor } from "@/lib/staff";
+import { memberScopeWhere } from "@/lib/scope";
 
 export const metadata = { title: "Member" };
 
 export default async function MemberDetailPage({ params }: { params: { id: string } }) {
   const user = await requirePagePermission("members:read");
+  const scope = await dataScopeFor(user);
+  // Trainers only see members assigned to them; anyone else's id is a 404.
   const member = await prisma.member.findFirst({
-    where: { id: params.id, deletedAt: null },
+    where: { id: params.id, deletedAt: null, ...memberScopeWhere(scope) },
     include: {
       assignedTrainer: { select: { fullName: true } },
       subscriptions: { orderBy: { startDate: "desc" }, include: { plan: { select: { name: true } } } },
@@ -142,7 +146,7 @@ export default async function MemberDetailPage({ params }: { params: { id: strin
               {member.payments.length === 0 && <EmptyRow colSpan={5} />}
               {member.payments.map((p) => (
                 <tr key={p.id}>
-                  <td className="font-mono text-xs">{p.receiptNo}</td>
+                  <td className="whitespace-nowrap font-mono text-xs">{p.receiptNo}</td>
                   <td>{formatINR(p.amountPaise)}</td>
                   <td className="muted">{p.method}</td>
                   <td className="muted">{formatDateIST(p.paidAt ?? p.createdAt)}</td>

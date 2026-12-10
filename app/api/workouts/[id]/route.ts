@@ -3,21 +3,29 @@ import { ApiError, handle, json, parseBody } from "@/lib/api";
 import { requirePermission } from "@/lib/rbac";
 import { writeAudit } from "@/lib/audit";
 import { workoutUpdateSchema } from "@/lib/validators";
+import { dataScopeFor } from "@/lib/staff";
+import { canEditWorkout, effectiveTrainerId, workoutScopeWhere, type DataScope } from "@/lib/scope";
 import { assertLiveMember, assertLiveTrainer, exerciseRows } from "@/lib/services/workouts";
 
 type Ctx = { params: { id: string } };
 export const dynamic = "force-dynamic";
 
-async function getLivePlan(id: string) {
-  const plan = await prisma.workoutPlan.findFirst({ where: { id, deletedAt: null } });
+/** Live plan visible in `scope`, which the user may also edit (403 for e.g. another trainer's template). */
+async function getEditablePlan(id: string, scope: DataScope) {
+  const plan = await prisma.workoutPlan.findFirst({
+    where: { id, deletedAt: null, AND: [workoutScopeWhere(scope)] },
+    include: { member: { select: { assignedTrainerId: true } } },
+  });
   if (!plan) throw new ApiError(404, "Workout plan not found");
+  if (!canEditWorkout(scope, plan)) throw new ApiError(403, "You can only edit templates you created");
   return plan;
 }
 
 export const GET = handle<Ctx>(async (_req, { params }) => {
-  await requirePermission("workouts:read");
+  const user = await requirePermission("workouts:read");
+  const scope = await dataScopeFor(user);
   const plan = await prisma.workoutPlan.findFirst({
-    where: { id: params.id, deletedAt: null },
+    where: { id: params.id, deletedAt: null, AND: [workoutScopeWhere(scope)] },
     include: {
       exercises: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
       member: { select: { id: true, firstName: true, lastName: true, memberCode: true } },
@@ -32,7 +40,10 @@ export const GET = handle<Ctx>(async (_req, { params }) => {
 export const PATCH = handle<Ctx>(async (req, { params }) => {
   const user = await requirePermission("workouts:write");
   const { exercises, ...data } = await parseBody(req, workoutUpdateSchema);
-  const before = await getLivePlan(params.id);
+  const scope = await dataScopeFor(user);
+  const before = await getEditablePlan(params.id, scope);
+  // Trainers cannot hand a plan to another trainer.
+  if (data.trainerId !== undefined) data.trainerId = effectiveTrainerId(scope, data.trainerId) ?? null;
 
   const isTemplate = data.isTemplate ?? before.isTemplate;
   const memberId = isTemplate ? null : data.memberId !== undefined ? data.memberId : before.memberId;
@@ -44,7 +55,7 @@ export const PATCH = handle<Ctx>(async (req, { params }) => {
   if (startDate && endDate && endDate < startDate) throw new ApiError(422, "End date must be after start date");
 
   const plan = await prisma.$transaction(async (tx) => {
-    await assertLiveMember(tx, memberId);
+    await assertLiveMember(tx, memberId, scope);
     await assertLiveTrainer(tx, data.trainerId);
     const updated = await tx.workoutPlan.update({ where: { id: params.id }, data: { ...data, memberId } });
     if (exercises) {
@@ -69,7 +80,7 @@ export const PATCH = handle<Ctx>(async (req, { params }) => {
 
 export const DELETE = handle<Ctx>(async (req, { params }) => {
   const user = await requirePermission("workouts:write");
-  await getLivePlan(params.id);
+  await getEditablePlan(params.id, await dataScopeFor(user));
   await prisma.$transaction(async (tx) => {
     await tx.workoutPlan.update({ where: { id: params.id }, data: { deletedAt: new Date() } });
     await writeAudit({ actorId: user.id, action: "workout.delete", entityType: "WorkoutPlan", entityId: params.id, req }, tx);

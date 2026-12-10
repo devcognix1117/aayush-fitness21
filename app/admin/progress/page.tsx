@@ -7,6 +7,8 @@ import { decimalToNumber } from "@/lib/services/workouts";
 import { PageHeader, EmptyRow } from "@/components/admin/ui";
 import ProgressHistory from "@/components/admin/ProgressHistory";
 import { ProgressForm } from "@/components/admin/progress-forms";
+import { dataScopeFor } from "@/lib/staff";
+import { memberScopeWhere, progressScopeWhere } from "@/lib/scope";
 
 export const metadata = { title: "Progress" };
 
@@ -14,10 +16,11 @@ export default async function ProgressPage({ searchParams }: { searchParams: { q
   const user = await requirePagePermission("progress:read");
   const canWrite = hasPermission(user.role, "progress:write");
   const q = searchParams.q?.trim();
+  const scope = await dataScopeFor(user);
 
   const selected = searchParams.memberId
     ? await prisma.member.findFirst({
-        where: { id: searchParams.memberId, deletedAt: null },
+        where: { id: searchParams.memberId, deletedAt: null, ...memberScopeWhere(scope) },
         select: {
           id: true,
           firstName: true,
@@ -33,6 +36,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: { q
     ? await prisma.member.findMany({
         where: {
           deletedAt: null,
+          ...memberScopeWhere(scope),
           OR: [
             { firstName: { contains: q, mode: "insensitive" } },
             { lastName: { contains: q, mode: "insensitive" } },
@@ -49,7 +53,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: { q
   const recent = selected
     ? []
     : await prisma.memberProgress.findMany({
-        where: { member: { deletedAt: null } },
+        where: { AND: [{ member: { deletedAt: null } }, progressScopeWhere(scope)] },
         orderBy: { recordedAt: "desc" },
         take: 30,
         include: { member: { select: { id: true, firstName: true, lastName: true, memberCode: true } } },

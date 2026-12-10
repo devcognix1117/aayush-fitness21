@@ -8,22 +8,28 @@ import { decimalToNumber } from "@/lib/services/workouts";
 import { PageHeader, EmptyRow } from "@/components/admin/ui";
 import { DeleteButton } from "@/components/admin/form-kit";
 import { AssignWorkoutForm, WorkoutPlanForm } from "@/components/admin/workout-forms";
+import { dataScopeFor } from "@/lib/staff";
+import { canEditWorkout, isTrainerScope, workoutScopeWhere } from "@/lib/scope";
 
 export const metadata = { title: "Workout plan" };
 
 export default async function WorkoutDetailPage({ params }: { params: { id: string } }) {
   const user = await requirePagePermission("workouts:read");
-  const canWrite = hasPermission(user.role, "workouts:write");
+  const scope = await dataScopeFor(user);
   const plan = await prisma.workoutPlan.findFirst({
-    where: { id: params.id, deletedAt: null },
+    where: { id: params.id, deletedAt: null, AND: [workoutScopeWhere(scope)] },
     include: {
       exercises: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-      member: { select: { id: true, firstName: true, lastName: true, memberCode: true } },
+      member: { select: { id: true, firstName: true, lastName: true, memberCode: true, assignedTrainerId: true } },
       trainer: { select: { fullName: true } },
     },
   });
   if (!plan) notFound();
-  const [members, trainers] = canWrite ? await Promise.all([memberOptions(), trainerOptions()]) : [[], []];
+  const canAssign = hasPermission(user.role, "workouts:write");
+  const canWrite = canAssign && canEditWorkout(scope, plan);
+  const [members, allTrainers] = canAssign ? await Promise.all([memberOptions(scope), trainerOptions()]) : [[], []];
+  // Trainers author as themselves, so only offer their own profile in the picker.
+  const trainers = isTrainerScope(scope) ? allTrainers.filter((t) => t.id === scope.trainerId) : allTrainers;
   const exercises = plan.exercises.map((e) => ({
     dayLabel: e.dayLabel,
     name: e.name,
@@ -50,7 +56,7 @@ export default async function WorkoutDetailPage({ params }: { params: { id: stri
         {canWrite && <DeleteButton url={`/api/workouts/${plan.id}`} redirectTo="/admin/workouts" confirmText="Delete this workout plan?" />}
       </PageHeader>
 
-      {canWrite && (
+      {canAssign && (
         <section className="card mb-6">
           <AssignWorkoutForm planId={plan.id} members={members} />
         </section>

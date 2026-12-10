@@ -1,6 +1,6 @@
 {
   "name": "aayush-fitness-platform",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Aayush Fitness Centre - gym management system (Phase 3)",
   "scripts": {
@@ -13,6 +13,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:demo": "tsx prisma/demo-seed.ts",
     "db:studio": "prisma studio",
     "jobs:renewals": "tsx scripts/renewal-reminders.ts",
     "test": "vitest run",
