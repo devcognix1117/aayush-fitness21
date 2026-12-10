@@ -1,0 +1,682 @@
+// Aayush Fitness Centre — Phase 2 data model
+// Money is always stored in PAISE as Int (₹1 = 100 paise). Never use floats for money.
+// Soft delete: models with `deletedAt` must be filtered with `deletedAt: null` in queries.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  GYM_MANAGER
+  RECEPTION
+  TRAINER
+  CONTENT_MANAGER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  UNDISCLOSED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  UPI
+  CASH
+  CARD
+  NETBANKING
+  RAZORPAY
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum AttendanceMethod {
+  MANUAL
+  QR
+  BIOMETRIC
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  TRIAL_BOOKED
+  VISITED
+  CONVERTED
+  NOT_INTERESTED
+}
+
+enum LeadSource {
+  WEBSITE
+  WALK_IN
+  PHONE
+  WHATSAPP
+  INSTAGRAM
+  FACEBOOK
+  GOOGLE
+  REFERRAL
+  OTHER
+}
+
+enum TrialStatus {
+  REQUESTED
+  CONFIRMED
+  ATTENDED
+  NO_SHOW
+  CANCELLED
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum NotificationChannel {
+  IN_APP
+  WHATSAPP
+  SMS
+  EMAIL
+}
+
+enum NotificationType {
+  RENEWAL_REMINDER
+  PAYMENT_RECEIPT
+  TRIAL_CONFIRMATION
+  ENQUIRY_ASSIGNED
+  GENERAL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  READ
+}
+
+// ───────────────────────── Staff & access ─────────────────────────
+
+/// Login account for the admin panel. Always linked 1:1 to a Staff profile.
+model AdminUser {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  passwordHash     String
+  isActive         Boolean   @default(true)
+  lastLoginAt      DateTime?
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime?
+
+  staffId String @unique
+  staff   Staff  @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  auditLogs            AuditLog[]
+  enquiryNotes         EnquiryNote[]
+  subscriptionsCreated MemberSubscription[] @relation("SubscriptionCreatedBy")
+  paymentsRecorded     Payment[]            @relation("PaymentRecordedBy")
+  attendanceRecorded   Attendance[]         @relation("AttendanceRecordedBy")
+  progressRecorded     MemberProgress[]     @relation("ProgressRecordedBy")
+  passwordResetTokens  PasswordResetToken[]
+  /// Set whenever the password changes (reset or admin set). Useful for session revocation.
+  passwordChangedAt    DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+/// Every person working at the gym. Role drives RBAC (see lib/permissions.ts).
+model Staff {
+  id          String    @id @default(cuid())
+  fullName    String
+  phone       String?   @unique
+  email       String?   @unique
+  role        Role
+  designation String?
+  isActive    Boolean   @default(true)
+  joinedAt    DateTime?
+
+  adminUser         AdminUser?
+  trainer           Trainer?
+  assignedEnquiries Enquiry[]      @relation("EnquiryAssignee")
+  followUps         FollowUp[]     @relation("FollowUpAssignee")
+  blogPosts         BlogPost[]
+  notifications     Notification[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([role])
+  @@index([deletedAt])
+}
+
+model Trainer {
+  id              String   @id @default(cuid())
+  staffId         String?  @unique
+  staff           Staff?   @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  fullName        String
+  slug            String   @unique
+  specializations String[]
+  certifications  String[]
+  experienceYears Int      @default(0)
+  bio             String?
+  photoUrl        String?
+  isActive        Boolean  @default(true)
+  isFeatured      Boolean  @default(false)
+
+  members       Member[]
+  workoutPlans  WorkoutPlan[]
+  trialBookings TrialBooking[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([isActive])
+}
+
+// ─────────────────────────── Members ───────────────────────────
+
+model Member {
+  id                    String    @id @default(cuid())
+  memberCode            String    @unique
+  firstName             String
+  lastName              String?
+  /// 10-digit Indian mobile, normalised (no +91). Unique even after soft delete — restore instead of re-creating.
+  phone                 String    @unique
+  email                 String?
+  gender                Gender    @default(UNDISCLOSED)
+  dateOfBirth           DateTime? @db.Date
+  address               String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  medicalNotes          String?
+  fitnessGoal           String?
+  joinDate              DateTime  @default(now())
+  photoUrl              String?
+
+  assignedTrainerId String?
+  assignedTrainer   Trainer? @relation(fields: [assignedTrainerId], references: [id], onDelete: SetNull)
+
+  subscriptions MemberSubscription[]
+  payments      Payment[]
+  attendance    Attendance[]
+  progress      MemberProgress[]
+  workoutPlans  WorkoutPlan[]
+  testimonials  Testimonial[]
+  notifications Notification[]
+  convertedFrom Enquiry?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([firstName, lastName])
+  @@index([email])
+  @@index([assignedTrainerId])
+  @@index([deletedAt])
+}
+
+model MembershipPlan {
+  id                 String   @id @default(cuid())
+  name               String
+  slug               String   @unique
+  description        String?
+  pricePaise         Int
+  durationDays       Int
+  features           String[]
+  isPersonalTraining Boolean  @default(false)
+  isActive           Boolean  @default(true)
+  sortOrder          Int      @default(0)
+
+  subscriptions MemberSubscription[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([isActive, sortOrder])
+}
+
+model MemberSubscription {
+  id               String             @id @default(cuid())
+  memberId         String
+  member           Member             @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  planId           String
+  plan             MembershipPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  status           SubscriptionStatus @default(ACTIVE)
+  startDate        DateTime
+  endDate          DateTime
+  /// Snapshot of plan price at purchase time (paise)
+  pricePaise       Int
+  discountPaise    Int                @default(0)
+  suspendedAt      DateTime?
+  suspensionReason String?
+  cancelledAt      DateTime?
+
+  renewedFromId String?             @unique
+  renewedFrom   MemberSubscription? @relation("Renewal", fields: [renewedFromId], references: [id], onDelete: SetNull)
+  renewedTo     MemberSubscription? @relation("Renewal")
+
+  createdById String?
+  createdBy   AdminUser? @relation("SubscriptionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  payments      Payment[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([memberId, status])
+  @@index([status, endDate])
+  @@index([planId])
+}
+
+model Payment {
+  id                String              @id @default(cuid())
+  receiptNo         String              @unique
+  memberId          String
+  member            Member              @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  subscriptionId    String?
+  subscription      MemberSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  amountPaise       Int
+  method            PaymentMethod
+  status            PaymentStatus       @default(PENDING)
+  /// UPI txn id / card slip no / cheque no etc.
+  referenceNo       String?
+  razorpayOrderId   String?             @unique
+  razorpayPaymentId String?             @unique
+  paidAt            DateTime?
+  notes             String?
+
+  recordedById String?
+  recordedBy   AdminUser? @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([memberId])
+  @@index([subscriptionId])
+  @@index([status, paidAt])
+  @@index([method])
+}
+
+model Attendance {
+  id         String           @id @default(cuid())
+  memberId   String
+  member     Member           @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  checkInAt  DateTime         @default(now())
+  checkOutAt DateTime?
+  method     AttendanceMethod @default(MANUAL)
+
+  recordedById String?
+  recordedBy   AdminUser? @relation("AttendanceRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([memberId, checkInAt])
+  @@index([checkInAt])
+}
+
+// ───────────────────────── Leads / CRM ─────────────────────────
+
+model Enquiry {
+  id           String     @id @default(cuid())
+  name         String
+  phone        String
+  email        String?
+  message      String?
+  interestedIn String?
+  source       LeadSource @default(WEBSITE)
+  status       LeadStatus @default(NEW)
+  /// Free-form summary notes; detailed timeline lives in EnquiryNote
+  notes        String?
+
+  assignedStaffId String?
+  assignedStaff   Staff?  @relation("EnquiryAssignee", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+
+  convertedMemberId String? @unique
+  convertedMember   Member? @relation(fields: [convertedMemberId], references: [id], onDelete: SetNull)
+
+  /// Salted SHA-256 of submitter IP (privacy-preserving abuse tracking)
+  ipHash    String?
+  userAgent String?
+
+  enquiryNotes  EnquiryNote[]
+  followUps     FollowUp[]
+  trialBookings TrialBooking[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([status, createdAt])
+  @@index([phone])
+  @@index([assignedStaffId])
+  @@index([source])
+}
+
+model EnquiryNote {
+  id        String     @id @default(cuid())
+  enquiryId String
+  enquiry   Enquiry    @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    AdminUser? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  body      String
+  createdAt DateTime   @default(now())
+
+  @@index([enquiryId, createdAt])
+}
+
+model FollowUp {
+  id              String    @id @default(cuid())
+  enquiryId       String
+  enquiry         Enquiry   @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  assignedStaffId String?
+  assignedStaff   Staff?    @relation("FollowUpAssignee", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  dueAt           DateTime
+  completedAt     DateTime?
+  outcome         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([dueAt, completedAt])
+  @@index([enquiryId])
+}
+
+model TrialBooking {
+  id            String      @id @default(cuid())
+  enquiryId     String?
+  enquiry       Enquiry?    @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  name          String
+  phone         String
+  email         String?
+  preferredDate DateTime    @db.Date
+  /// e.g. "06:00-07:00" or "MORNING"
+  preferredSlot String
+  status        TrialStatus @default(REQUESTED)
+  trainerId     String?
+  trainer       Trainer?    @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+  notes         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([preferredDate, status])
+  @@index([phone])
+}
+
+// ─────────────────────── Training content ───────────────────────
+
+model FitnessProgramme {
+  id            String  @id @default(cuid())
+  title         String
+  slug          String  @unique
+  summary       String?
+  description   String?
+  imageUrl      String?
+  level         String?
+  durationWeeks Int?
+  isPublished   Boolean @default(false)
+  sortOrder     Int     @default(0)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([isPublished, sortOrder])
+}
+
+model WorkoutPlan {
+  id         String    @id @default(cuid())
+  title      String
+  goal       String?
+  isTemplate Boolean   @default(false)
+  startDate  DateTime?
+  endDate    DateTime?
+  notes      String?
+
+  memberId  String?
+  member    Member?  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  trainerId String?
+  trainer   Trainer? @relation(fields: [trainerId], references: [id], onDelete: SetNull)
+
+  exercises WorkoutExercise[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([memberId])
+  @@index([trainerId])
+}
+
+model WorkoutExercise {
+  id            String      @id @default(cuid())
+  workoutPlanId String
+  workoutPlan   WorkoutPlan @relation(fields: [workoutPlanId], references: [id], onDelete: Cascade)
+  /// e.g. "Day 1 - Push" or "MON"
+  dayLabel      String
+  name          String
+  sets          Int?
+  reps          String?
+  weightKg      Decimal?    @db.Decimal(6, 2)
+  restSeconds   Int?
+  tempo         String?
+  notes         String?
+  sortOrder     Int         @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workoutPlanId, sortOrder])
+}
+
+model MemberProgress {
+  id         String   @id @default(cuid())
+  memberId   String
+  member     Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  recordedAt DateTime @default(now())
+  weightKg   Decimal? @db.Decimal(5, 2)
+  bodyFatPct Decimal? @db.Decimal(4, 1)
+  chestCm    Decimal? @db.Decimal(5, 1)
+  waistCm    Decimal? @db.Decimal(5, 1)
+  hipsCm     Decimal? @db.Decimal(5, 1)
+  armsCm     Decimal? @db.Decimal(5, 1)
+  thighsCm   Decimal? @db.Decimal(5, 1)
+  photoUrl   String?
+  notes      String?
+
+  recordedById String?
+  recordedBy   AdminUser? @relation("ProgressRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([memberId, recordedAt])
+}
+
+// ─────────────────────────── Website CMS ───────────────────────────
+
+model Testimonial {
+  id            String    @id @default(cuid())
+  memberId      String?
+  member        Member?   @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  authorName    String
+  content       String
+  rating        Int?
+  photoUrl      String?
+  /// Must be true (with consentAt) before a testimonial can be published.
+  consentGiven  Boolean   @default(false)
+  consentAt     DateTime?
+  consentSource String?
+  /// Moderation: a content manager must approve before it can be published.
+  isApproved    Boolean   @default(false)
+  approvedAt    DateTime?
+  isPublished   Boolean   @default(false)
+  sortOrder     Int       @default(0)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([isPublished, consentGiven])
+  @@index([isApproved])
+}
+
+model GalleryItem {
+  id          String  @id @default(cuid())
+  title       String?
+  imageUrl    String
+  altText     String
+  category    String?
+  isPublished Boolean @default(true)
+  sortOrder   Int     @default(0)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([category, sortOrder])
+  @@index([isPublished, sortOrder])
+}
+
+model BlogPost {
+  id             String        @id @default(cuid())
+  title          String
+  slug           String        @unique
+  excerpt        String?
+  content        String
+  coverImageUrl  String?
+  status         ContentStatus @default(DRAFT)
+  publishedAt    DateTime?
+  tags           String[]
+  seoTitle       String?
+  seoDescription String?
+
+  authorId String?
+  author   Staff?  @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([status, publishedAt])
+}
+
+// ─────────────────────── Messaging & system ───────────────────────
+
+model Notification {
+  id           String              @id @default(cuid())
+  type         NotificationType
+  channel      NotificationChannel
+  status       NotificationStatus  @default(PENDING)
+  title        String
+  body         String
+  /// e.g. wa.me deep link for staff to send manually
+  link         String?
+  /// Idempotency key, e.g. "renewal:<memberId>:<YYYY-MM-DD IST>" (one renewal notice per member per day)
+  dedupeKey    String?             @unique
+  scheduledFor DateTime?
+  sentAt       DateTime?
+  readAt       DateTime?
+  error        String?
+
+  memberId       String?
+  member         Member?             @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  staffId        String?
+  staff          Staff?              @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   MemberSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, scheduledFor])
+  @@index([memberId])
+  @@index([staffId, status])
+}
+
+model ContactMessage {
+  id      String  @id @default(cuid())
+  name    String
+  email   String?
+  phone   String?
+  subject String?
+  message String
+  isRead  Boolean @default(false)
+  ipHash  String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([isRead, createdAt])
+}
+
+/// Append-only. Never update or delete rows from application code.
+model AuditLog {
+  id         String     @id @default(cuid())
+  actorId    String?
+  actor      AdminUser? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// e.g. "member.create", "payment.record", "enquiry.status_change"
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime   @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+/// Single-use admin password reset token. Only the SHA-256 of the token is stored.
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  adminUserId String
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  /// Salted hash of the requester IP (abuse tracking, never the raw IP)
+  ipHash      String?
+
+  createdAt DateTime @default(now())
+
+  @@index([adminUserId, usedAt])
+  @@index([expiresAt])
+}
+
+/// Shared fixed-window rate-limit counters (used when Upstash Redis is not configured).
+/// `key` is a salted SHA-256 of the logical key (never a raw IP or email).
+model RateLimit {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime
+
+  @@index([resetAt])
+}
