@@ -1,0 +1,13 @@
+
+#demo-banner{position:fixed;top:0;left:0;right:0;z-index:2147483000;height:28px;line-height:28px;
+ text-align:center;font:600 12px/28px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:.02em;
+ color:#111;background:#f97316;box-shadow:0 1px 4px rgba(0,0,0,.35);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
+html{scroll-padding-top:28px}
+body{padding-top:28px!important}
+.sticky.top-0,.fixed.top-0{top:28px!important}
+.h-screen.sticky{height:calc(100vh - 28px)!important}
+#demo-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);z-index:2147483001;
+ background:#18181b;color:#fafafa;border:1px solid #f97316;border-radius:10px;padding:10px 16px;
+ font:500 14px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4);
+ opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:90vw;text-align:center}
+#demo-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
